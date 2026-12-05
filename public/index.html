@@ -1,1 +1,168 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ひとことボード</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f5f7fa;
+      color: #20252b;
+      font-family: system-ui, sans-serif;
+      line-height: 1.6;
+    }
+    main {
+      width: min(100% - 32px, 640px);
+      margin: 32px auto;
+    }
+    h1 { margin-bottom: 20px; }
+    form, li {
+      padding: 20px;
+      background: #fff;
+      border: 1px solid #dce2e8;
+      border-radius: 12px;
+    }
+    label {
+      display: block;
+      margin: 12px 0 6px;
+      font-weight: bold;
+    }
+    input, textarea, button {
+      width: 100%;
+      font: inherit;
+    }
+    input, textarea {
+      padding: 10px;
+      border: 1px solid #9aa8b5;
+      border-radius: 6px;
+    }
+    textarea { resize: vertical; }
+    button {
+      margin-top: 16px;
+      padding: 10px;
+      border: 0;
+      border-radius: 6px;
+      background: #185abc;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .6; cursor: wait; }
+    #notice { min-height: 1.6em; }
+    #notice.error { color: #a32020; }
+    ul { padding: 0; list-style: none; }
+    li { margin-bottom: 12px; }
+    .nickname { font-weight: bold; }
+    .body { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>ひとことボード</h1>
 
+    <form id="post-form">
+      <label for="nickname">ニックネーム（20文字まで）</label>
+      <input id="nickname" name="nickname" maxlength="20" required>
+
+      <label for="body">ひとこと（140文字まで）</label>
+      <textarea id="body" name="body" maxlength="140" rows="4" required></textarea>
+
+      <button id="submit-button" type="submit">投稿する</button>
+    </form>
+
+    <p id="notice" role="status" aria-live="polite"></p>
+
+    <h2>投稿一覧</h2>
+    <ul id="messages"></ul>
+  </main>
+
+  <script>
+    const form = document.querySelector("#post-form");
+    const nicknameInput = document.querySelector("#nickname");
+    const bodyInput = document.querySelector("#body");
+    const submitButton = document.querySelector("#submit-button");
+    const notice = document.querySelector("#notice");
+    const list = document.querySelector("#messages");
+
+    function showNotice(message, isError = false) {
+      notice.textContent = message;
+      notice.classList.toggle("error", isError);
+    }
+
+    async function loadMessages() {
+      const response = await fetch("/api/messages");
+      if (!response.ok) throw new Error("一覧を取得できませんでした。");
+
+      const data = await response.json();
+      const messages = Array.isArray(data) ? data : data.messages;
+      if (!Array.isArray(messages)) {
+        throw new Error("一覧のデータ形式が正しくありません。");
+      }
+
+      const sorted = [...messages];
+      const getTime = (message) =>
+        Date.parse(message.createdAt ?? message.created_at);
+
+      if (sorted.every((message) => Number.isFinite(getTime(message)))) {
+        sorted.sort((a, b) => getTime(b) - getTime(a));
+      }
+
+      const fragment = document.createDocumentFragment();
+      for (const message of sorted) {
+        const item = document.createElement("li");
+        const name = document.createElement("div");
+        const body = document.createElement("p");
+
+        name.className = "nickname";
+        body.className = "body";
+        name.textContent = String(message.nickname ?? "");
+        body.textContent = String(message.body ?? "");
+
+        item.append(name, body);
+        fragment.append(item);
+      }
+      list.replaceChildren(fragment);
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+
+      const nickname = nicknameInput.value.trim();
+      const body = bodyInput.value.trim();
+      if (!nickname || !body) {
+        showNotice("ニックネームとひとことを入力してください。", true);
+        return;
+      }
+
+      submitButton.disabled = true;
+      showNotice("");
+
+      try {
+        const response = await fetch("/api/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nickname, body })
+        });
+        if (!response.ok) throw new Error("投稿できませんでした。");
+
+        bodyInput.value = "";
+        try {
+          await loadMessages();
+          showNotice("投稿しました。");
+        } catch {
+          showNotice("投稿しましたが、一覧を更新できませんでした。", true);
+        }
+      } catch {
+        showNotice("APIにつながらないか、投稿に失敗しました。時間をおいて再試行してください。", true);
+      } finally {
+        submitButton.disabled = false;
+      }
+    });
+
+    loadMessages().catch(() => {
+      showNotice("APIにつながらないか、一覧を取得できませんでした。", true);
+    });
+  </script>
+</body>
+</html>
